@@ -1,0 +1,75 @@
+# ARM64-optimized Dockerfile for Apple Silicon (Mac M series)
+# Multi-platform build support for native ARM64 execution
+
+FROM onerahmet/ffmpeg:n7.1 AS ffmpeg
+
+FROM swaggerapi/swagger-ui:v5.9.1 AS swagger-ui
+
+FROM python:3.10-bookworm
+
+LABEL org.opencontainers.image.source="https://github.com/ahmetoner/whisper-asr-webservice"
+LABEL org.opencontainers.image.description="Whisper ASR Webservice optimized for Apple Silicon (ARM64)"
+LABEL org.opencontainers.image.version="1.10.0-dev"
+
+ENV POETRY_VENV=/app/.venv
+
+# Install system dependencies for ARM64
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get -qq update \
+    && apt-get -qq install --no-install-recommends \
+        build-essential \
+        curl \
+        git \
+        && rm -rf /var/lib/apt/lists/*
+
+# Install Poetry with ARM64 optimizations
+RUN python3 -m venv $POETRY_VENV \
+    && $POETRY_VENV/bin/pip install -U pip setuptools \
+    && $POETRY_VENV/bin/pip install poetry==2.1.3
+
+ENV PATH="${PATH}:${POETRY_VENV}/bin"
+
+WORKDIR /app
+
+# Copy application files
+COPY . .
+
+# Copy FFmpeg and Swagger UI assets
+COPY --from=ffmpeg /usr/local/bin/ffmpeg /usr/local/bin/ffmpeg
+COPY --from=swagger-ui /usr/share/nginx/html/swagger-ui.css swagger-ui-assets/swagger-ui.css
+COPY --from=swagger-ui /usr/share/nginx/html/swagger-ui-bundle.js swagger-ui-assets/swagger-ui-bundle.js
+
+# Configure Poetry for ARM64
+RUN poetry config virtualenvs.in-project true
+
+# Install dependencies with ARM64 PyTorch optimization
+# Use ARM64-optimized PyTorch wheels for better performance on Apple Silicon
+RUN pip install --upgrade pip \
+    && pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu \
+    && poetry lock \
+    && poetry install --extras cpu --only main
+
+# Set Apple Silicon optimization environment variables
+ENV ASR_ENABLE_MPS=true \
+    ASR_ARM64_OPTIMIZATION=true \
+    ASR_ENABLE_NEURAL_ENGINE=false \
+    ASR_QUANTIZATION=float16 \
+    ASR_DEVICE=auto \
+    ASR_MODEL=medium
+
+# Create cache directory for models
+RUN mkdir -p /root/.cache/whisper
+
+# Health check for ARM64 containers
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+    CMD curl -f http://localhost:9000/docs || exit 1
+
+EXPOSE 9000
+
+# Add labels for Apple Silicon optimization
+LABEL apple.silicon.optimized="true" \
+      apple.silicon.support="M1,M2,M3" \
+      apple.silicon.mps.enabled="true" \
+      apple.silicon.arm64.native="true"
+
+ENTRYPOINT ["whisper-asr-webservice"]

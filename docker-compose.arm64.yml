@@ -1,0 +1,120 @@
+# ARM64 Docker Compose configuration for Apple Silicon (Mac M series)
+# Optimized for native ARM64 execution on Apple Silicon hardware
+
+version: '3.8'
+
+services:
+  whisper-asr-webservice:
+    # Use ARM64-optimized image
+    build:
+      context: .
+      dockerfile: Dockerfile.arm64
+      platforms:
+        - linux/arm64
+    
+    container_name: whisper-asr-arm64
+    
+    # Port mapping for API access
+    ports:
+      - "9000:9000"
+    
+    # Environment variables optimized for Apple Silicon
+    environment:
+      # Apple Silicon specific optimizations
+      - ASR_ENABLE_MPS=true
+      - ASR_ARM64_OPTIMIZATION=true
+      - ASR_ENABLE_NEURAL_ENGINE=false
+      - ASR_QUANTIZATION=float16
+      - ASR_DEVICE=auto
+      
+      # Standard configuration
+      - ASR_ENGINE=openai_whisper
+      - ASR_MODEL=medium
+      - MODEL_IDLE_TIMEOUT=300
+      - SAMPLE_RATE=16000
+      
+      # Performance tuning for Apple Silicon
+      - ASR_MPS_MEMORY_FRACTION=0.8
+      - ASR_USE_HALF_PRECISION=true
+      - ASR_ENABLE_MEMORY_EFFICIENT_ATTENTION=true
+      - ASR_LOG_OPTIMIZATION_DECISIONS=true
+      - ASR_FALLBACK_TO_CPU=true
+    
+    # Volume for model caching (persistent across container restarts)
+    volumes:
+      - whisper-cache:/root/.cache/whisper
+      - whisper-models:/app/models
+    
+    # Resource limits optimized for Apple Silicon
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+        reservations:
+          memory: 2G
+    
+    # Health check
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/docs"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    
+    # Restart policy
+    restart: unless-stopped
+    
+    # Logging configuration
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    
+    # Labels for Apple Silicon optimization
+    labels:
+      - "apple.silicon.optimized=true"
+      - "apple.silicon.support=M1,M2,M3"
+      - "apple.silicon.mps.enabled=true"
+      - "apple.silicon.arm64.native=true"
+      - "service.type=whisper-asr"
+      - "service.platform=arm64"
+
+  # Optional: Redis for caching (ARM64 optimized)
+  redis:
+    image: redis:7-alpine
+    platform: linux/arm64
+    container_name: whisper-redis-arm64
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    labels:
+      - "apple.silicon.optimized=true"
+      - "service.platform=arm64"
+
+# Named volumes for data persistence
+volumes:
+  whisper-cache:
+    driver: local
+    labels:
+      - "apple.silicon.cache=true"
+  
+  whisper-models:
+    driver: local
+    labels:
+      - "apple.silicon.models=true"
+  
+  redis-data:
+    driver: local
+    labels:
+      - "apple.silicon.redis=true"
+
+# Network configuration
+networks:
+  default:
+    name: whisper-arm64-network
+    labels:
+      - "apple.silicon.network=true"

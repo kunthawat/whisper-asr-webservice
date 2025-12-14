@@ -22,11 +22,19 @@ asr_model.load_model()
 LANGUAGE_CODES = sorted(tokenizer.LANGUAGES.keys())
 
 projectMetadata = importlib.metadata.metadata("whisper-asr-webservice")
+
+# Extract homepage URL from Project-URLs
+homepage_url = None
+for project_url in projectMetadata.get_all("Project-URL") or []:
+    if project_url.startswith("Homepage,"):
+        homepage_url = project_url.split(", ", 1)[1]
+        break
+
 app = FastAPI(
     title=projectMetadata["Name"].title().replace("-", " "),
     description=projectMetadata["Summary"],
     version=projectMetadata["Version"],
-    contact={"url": projectMetadata["Home-page"]},
+    contact={"url": homepage_url},
     swagger_ui_parameters={"defaultModelsExpandDepth": -1},
     license_info={"name": "MIT License", "url": "https://github.com/ahmetoner/whisper-asr-webservice/blob/main/LICENCE"},
 )
@@ -52,13 +60,16 @@ async def index():
     return "/docs"
 
 
-@app.post("/asr", tags=["Endpoints"])
-async def asr(
-    audio_file: UploadFile = File(...),  # noqa: B008
+@app.post("/inference", tags=["Endpoints"])
+async def inference(
+    file: UploadFile = File(...),  # noqa: B008
     encode: bool = Query(default=True, description="Encode audio first through ffmpeg"),
     task: Union[str, None] = Query(default="transcribe", enum=["transcribe", "translate"]),
     language: Union[str, None] = Query(default=None, enum=LANGUAGE_CODES),
     initial_prompt: Union[str, None] = Query(default=None),
+    temperature: Union[float, None] = Query(default=0.0, description="Temperature for sampling"),
+    temperature_inc: Union[float, None] = Query(default=0.2, description="Temperature increment"),
+    response_format: Union[str, None] = Query(default="json", enum=["json", "verbose_json", "text"]),
     vad_filter: Annotated[
         bool | None,
         Query(
@@ -86,10 +97,24 @@ async def asr(
         description="Max speakers in this file",
         include_in_schema=(True if CONFIG.ASR_ENGINE == "whisperx" else False),
     ),
-    output: Union[str, None] = Query(default="txt", enum=["txt", "vtt", "srt", "tsv", "json"]),
+    output: Union[str, None] = Query(default="json", enum=["txt", "vtt", "srt", "tsv", "json"]),
 ):
+    # Handle temperature and response format for compatibility
+    model_options = {}
+    if temperature is not None:
+        model_options["temperature"] = temperature
+    if temperature_inc is not None:
+        model_options["temperature_inc"] = temperature_inc
+    
+    # Handle response format
+    if response_format == "verbose_json":
+        word_timestamps = True  # verbose_json requires timestamps
+        output = "json"
+    elif response_format == "text":
+        output = "txt"
+    
     result = asr_model.transcribe(
-        load_audio(audio_file.file, encode),
+        load_audio(file.file, encode),
         task,
         language,
         initial_prompt,
@@ -97,23 +122,85 @@ async def asr(
         word_timestamps,
         {"diarize": diarize, "min_speakers": min_speakers, "max_speakers": max_speakers},
         output,
+        temperature,
+        temperature_inc
     )
+    
+    # For verbose_json response format, return structured JSON
+    if response_format == "verbose_json":
+        import json
+        from io import StringIO
+        
+        # Collect the result
+        result_text = ""
+        for chunk in result:
+            result_text += chunk.decode() if isinstance(chunk, bytes) else chunk
+        
+        # Parse the JSON result
+        try:
+            result_data = json.loads(result_text)
+            
+            # Format response according to app's expectations
+            formatted_response = {
+                "segments_path": "segments",
+                "segments_text_field": "text",
+                "segments_start_field": "start",
+                "segments_end_field": "end",
+                "segments_speaker_field": None,
+                "text_path": "text",
+                "default_segment_duration": 5.0,
+                "segments": result_data.get("segments", []),
+                "text": result_data.get("text", "")
+            }
+            
+            return StreamingResponse(
+                StringIO(json.dumps(formatted_response, ensure_ascii=False, indent=2)),
+                media_type="application/json",
+                headers={
+                    "Asr-Engine": CONFIG.ASR_ENGINE,
+                    "Content-Disposition": f'attachment; filename="{quote(file.filename)}.json"',
+                },
+            )
+        except json.JSONDecodeError:
+            # Fallback if JSON parsing fails
+            formatted_response = {
+                "segments_path": "segments",
+                "segments_text_field": "text",
+                "segments_start_field": "start",
+                "segments_end_field": "end",
+                "segments_speaker_field": None,
+                "text_path": "text",
+                "default_segment_duration": 5.0,
+                "segments": [],
+                "text": result_text
+            }
+            
+            return StreamingResponse(
+                StringIO(json.dumps(formatted_response, ensure_ascii=False, indent=2)),
+                media_type="application/json",
+                headers={
+                    "Asr-Engine": CONFIG.ASR_ENGINE,
+                    "Content-Disposition": f'attachment; filename="{quote(file.filename)}.json"',
+                },
+            )
+    
+    # Regular streaming response for other formats
     return StreamingResponse(
         result,
         media_type="text/plain",
         headers={
             "Asr-Engine": CONFIG.ASR_ENGINE,
-            "Content-Disposition": f'attachment; filename="{quote(audio_file.filename)}.{output}"',
+            "Content-Disposition": f'attachment; filename="{quote(file.filename)}.{output}"',
         },
     )
 
 
 @app.post("/detect-language", tags=["Endpoints"])
 async def detect_language(
-    audio_file: UploadFile = File(...),  # noqa: B008
+    file: UploadFile = File(...),  # noqa: B008
     encode: bool = Query(default=True, description="Encode audio first through FFmpeg"),
 ):
-    detected_lang_code, confidence = asr_model.language_detection(load_audio(audio_file.file, encode))
+    detected_lang_code, confidence = asr_model.language_detection(load_audio(file.file, encode))
     return {
         "detected_language": tokenizer.LANGUAGES[detected_lang_code],
         "language_code": detected_lang_code,

@@ -34,6 +34,8 @@ class FasterWhisperASR(ASRModel):
             word_timestamps: Union[bool, None],
             options: Union[dict, None],
             output,
+            temperature: Union[float, None] = None,
+            temperature_inc: Union[float, None] = None,
     ):
         self.last_activity_time = time.time()
 

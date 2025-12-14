@@ -1,3 +1,8 @@
+"""
+Utils package for Whisper ASR Webservice.
+Contains utility functions for audio processing and result formatting.
+"""
+
 import json
 import os
 from dataclasses import asdict
@@ -6,8 +11,6 @@ from typing import BinaryIO, TextIO
 import ffmpeg
 import numpy as np
 from faster_whisper.utils import format_timestamp
-
-from app.config import CONFIG
 
 
 class ResultWriter:
@@ -94,7 +97,7 @@ class WriteJSON(ResultWriter):
         json.dump(result, file)
 
 
-def load_audio(file: BinaryIO, encode=True, sr: int = CONFIG.SAMPLE_RATE):
+def load_audio(file: BinaryIO, encode=True, sr: int = None):
     """
     Open an audio file object and read as mono waveform, resampling as necessary.
     Modified from https://github.com/openai/whisper/blob/main/whisper/audio.py to accept a file object
@@ -110,6 +113,10 @@ def load_audio(file: BinaryIO, encode=True, sr: int = CONFIG.SAMPLE_RATE):
     -------
     A NumPy array containing the audio waveform, in float32 dtype.
     """
+    # Lazy import to avoid circular dependency
+    if sr is None:
+        from app.config import CONFIG
+        sr = CONFIG.SAMPLE_RATE
     if encode:
         try:
             # This launches a subprocess to decode audio while down-mixing and resampling as necessary.
@@ -125,3 +132,15 @@ def load_audio(file: BinaryIO, encode=True, sr: int = CONFIG.SAMPLE_RATE):
         out = file.read()
 
     return np.frombuffer(out, np.int16).flatten().astype(np.float32) / 32768.0
+
+
+# Export all the classes and functions
+__all__ = [
+    'ResultWriter',
+    'WriteTXT', 
+    'WriteVTT', 
+    'WriteSRT', 
+    'WriteTSV', 
+    'WriteJSON',
+    'load_audio'
+]
