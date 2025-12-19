@@ -9,7 +9,7 @@
     <array>
         <string>/bin/bash</string>
         <string>-c</string>
-        <string>cd /Users/kunthawatgreethong/Github/whisper-asr-webservice && export ASR_ENGINE=mlx_whisper && export ASR_MODEL=large-v3 && /opt/homebrew/bin/poetry run python app/webservice.py --host 0.0.0.0 --port 9000</string>
+        <string>/Users/kunthawatgreethong/Github/whisper-asr-webservice/scripts/start_whisper_service.sh</string>
     </array>
     
     <key>WorkingDirectory</key>
@@ -30,7 +30,7 @@
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>
-        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <string>/Library/Frameworks/Python.framework/Versions/3.10/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
         <key>ASR_ENGINE</key>
         <string>mlx_whisper</string>
         <key>ASR_MODEL</key>

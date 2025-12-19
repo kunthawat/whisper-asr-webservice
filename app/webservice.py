@@ -1,4 +1,5 @@
 import importlib.metadata
+import logging
 import os
 from os import path
 from typing import Annotated, Optional, Union
@@ -6,7 +7,7 @@ from urllib.parse import quote
 
 import click
 import uvicorn
-from fastapi import FastAPI, File, Query, UploadFile, applications
+from fastapi import FastAPI, File, Form, Query, UploadFile, applications
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -15,6 +16,10 @@ from whisper import tokenizer
 from app.config import CONFIG
 from app.factory.asr_model_factory import ASRModelFactory
 from app.utils import load_audio
+
+# Set up logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 asr_model = ASRModelFactory.create_asr_model()
 asr_model.load_model()
@@ -66,6 +71,7 @@ async def inference(
     encode: bool = Query(default=True, description="Encode audio first through ffmpeg"),
     task: Union[str, None] = Query(default="transcribe", enum=["transcribe", "translate"]),
     language: Union[str, None] = Query(default=None, enum=LANGUAGE_CODES),
+    language_form: Union[str, None] = Form(default=None, enum=LANGUAGE_CODES),
     initial_prompt: Union[str, None] = Query(default=None),
     temperature: Union[float, None] = Query(default=0.0, description="Temperature for sampling"),
     temperature_inc: Union[float, None] = Query(default=0.2, description="Temperature increment"),
@@ -99,6 +105,35 @@ async def inference(
     ),
     output: Union[str, None] = Query(default="json", enum=["txt", "vtt", "srt", "tsv", "json"]),
 ):
+    # Log incoming request parameters
+    logger.info(f"Received inference request:")
+    logger.info(f"  File: {file.filename}")
+    logger.info(f"  Task: {task}")
+    logger.info(f"  Language (query): {language}")
+    logger.info(f"  Language (form): {language_form}")
+    logger.info(f"  Temperature: {temperature}")
+    logger.info(f"  Temperature Inc: {temperature_inc}")
+    logger.info(f"  Response Format: {response_format}")
+    logger.info(f"  VAD Filter: {vad_filter}")
+    logger.info(f"  Word Timestamps: {word_timestamps}")
+    logger.info(f"  Output: {output}")
+    
+    # Handle language parameter with priority and default fallback
+    if language_form is not None:
+        effective_language = language_form
+        source = "form"
+    elif language is not None:
+        effective_language = language
+        source = "query"
+    elif CONFIG.DEFAULT_LANGUAGE is not None:
+        effective_language = CONFIG.DEFAULT_LANGUAGE
+        source = "config_default"
+    else:
+        effective_language = None
+        source = "auto_detect"
+    
+    logger.info(f"  Effective Language: {effective_language} (source: {source})")
+    
     # Handle temperature and response format for compatibility
     model_options = {}
     if temperature is not None:
@@ -113,10 +148,12 @@ async def inference(
     elif response_format == "text":
         output = "txt"
     
+    logger.info(f"Starting transcription with language: {effective_language}")
+    
     result = asr_model.transcribe(
         load_audio(file.file, encode),
         task,
-        language,
+        effective_language,
         initial_prompt,
         vad_filter,
         word_timestamps,
@@ -153,6 +190,8 @@ async def inference(
                 "text": result_data.get("text", "")
             }
             
+            logger.info(f"Returning verbose_json response with {len(formatted_response['segments'])} segments")
+            
             return StreamingResponse(
                 StringIO(json.dumps(formatted_response, ensure_ascii=False, indent=2)),
                 media_type="application/json",
@@ -175,6 +214,8 @@ async def inference(
                 "text": result_text
             }
             
+            logger.warning("JSON parsing failed, returning fallback response")
+            
             return StreamingResponse(
                 StringIO(json.dumps(formatted_response, ensure_ascii=False, indent=2)),
                 media_type="application/json",
@@ -185,6 +226,7 @@ async def inference(
             )
     
     # Regular streaming response for other formats
+    logger.info(f"Returning {output} format response")
     return StreamingResponse(
         result,
         media_type="text/plain",
@@ -200,7 +242,9 @@ async def detect_language(
     file: UploadFile = File(...),  # noqa: B008
     encode: bool = Query(default=True, description="Encode audio first through FFmpeg"),
 ):
+    logger.info(f"Received language detection request for file: {file.filename}")
     detected_lang_code, confidence = asr_model.language_detection(load_audio(file.file, encode))
+    logger.info(f"Detected language: {detected_lang_code} with confidence: {confidence}")
     return {
         "detected_language": tokenizer.LANGUAGES[detected_lang_code],
         "language_code": detected_lang_code,
@@ -225,6 +269,14 @@ async def detect_language(
 )
 @click.version_option(version=projectMetadata["Version"])
 def start(host: str, port: Optional[int] = None):
+    logger.info(f"Starting whisper webservice on {host}:{port}")
+    logger.info(f"ASR Engine: {CONFIG.ASR_ENGINE}")
+    logger.info(f"Model: {CONFIG.MODEL_NAME}")
+    logger.info(f"Device: {CONFIG.DEVICE}")
+    if CONFIG.DEFAULT_LANGUAGE:
+        logger.info(f"Default Language: {CONFIG.DEFAULT_LANGUAGE}")
+    else:
+        logger.info("Default Language: auto-detection")
     uvicorn.run(app, host=host, port=port)
 
 

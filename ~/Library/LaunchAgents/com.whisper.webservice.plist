@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.whisper.webservice</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>-c</string>
+        <string>/Users/kunthawatgreethong/Github/whisper-asr-webservice/scripts/start_whisper_service.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/kunthawatgreethong/Github/whisper-asr-webservice</string>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/kunthawatgreethong/Github/whisper-asr-webservice/logs/webservice.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/kunthawatgreethong/Github/whisper-asr-webservice/logs/webservice.error.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/Library/Frameworks/Python.framework/Versions/3.10/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>ASR_ENGINE</key>
+        <string>mlx_whisper</string>
+        <key>ASR_MODEL</key>
+        <string>medium</string>
+        <key>ASR_DEFAULT_LANGUAGE</key>
+        <string>th</string>
+    </dict>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

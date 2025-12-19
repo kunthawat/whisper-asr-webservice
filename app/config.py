@@ -87,6 +87,16 @@ class CONFIG:
     # after being idle for this many seconds. A value of 0 means the model will never be unloaded.
     MODEL_IDLE_TIMEOUT = int(os.getenv("MODEL_IDLE_TIMEOUT", 0))
 
+    # Default language for transcription when no language is specified
+    # Set to None for auto-detection, or specify a language code (e.g., 'en', 'es', 'fr')
+    DEFAULT_LANGUAGE = os.getenv("ASR_DEFAULT_LANGUAGE", None)
+    if DEFAULT_LANGUAGE and DEFAULT_LANGUAGE not in [None, "auto"]:
+        # Validate language code
+        from whisper import tokenizer
+        if DEFAULT_LANGUAGE not in tokenizer.LANGUAGES:
+            print(f"Warning: DEFAULT_LANGUAGE '{DEFAULT_LANGUAGE}' is not a valid Whisper language code. Using auto-detection.")
+            DEFAULT_LANGUAGE = None
+
     # Default sample rate for audio input. 16 kHz is commonly used in speech-to-text tasks.
     SAMPLE_RATE = int(os.getenv("SAMPLE_RATE", 16000))
 
@@ -140,6 +150,8 @@ class CONFIG:
                 print(f"  ARM64 Optimization: {self.APPLE_SILICON.enable_arm64_optimization}")
             print(f"  Selected Device: {self.DEVICE}")
             print(f"  Model Quantization: {self.MODEL_QUANTIZATION}")
+            if self.DEFAULT_LANGUAGE:
+                print(f"  Default Language: {self.DEFAULT_LANGUAGE}")
 
 
 # Initialize CONFIG instance and log info
